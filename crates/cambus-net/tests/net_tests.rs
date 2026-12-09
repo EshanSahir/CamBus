@@ -11,7 +11,9 @@ use cambus_net::{
     generate_ephemeral_ed25519_cert_der, parse_netsh_wireless_capabilities,
     parse_netsh_wlan_interfaces, protect_bytes, register_headless_custom_pairing, unprotect_bytes,
     validate_beacon_display_name, validate_beacon_timestamp, verify_beacon_for_peer,
-    AuditEventKind, BoundMediaSocket, ControlListener, ControlTransportConfig, DiscoveredPeer,
+    is_newer_version, parse_checksum_for_file, parse_semver, validate_allowed_https_url,
+    verify_sha256_bytes, AuditEventKind, BoundMediaSocket, ControlListener, ControlTransportConfig,
+    SemverTriple, DiscoveredPeer,
     DiscoveryService, DiscoveryWirePacket, DpapiStore, ExecutionGuard, LinkPlane, NetError,
     PairingRateLimiter, PersistedIdentity, ProcessPowerThrottlingGuard, RateLimiterConfig,
     TriPlaneLinkEngine, TrustStore, TrustedPeer, WfdConcurrencyDecision,
@@ -817,4 +819,67 @@ async fn discovery_beacon_replay_and_control_char_injection_rejected() {
     assert!(discovered.verified_trusted);
     assert_eq!(discovered.beacon.display_name, "ClientCam");
     assert!(validate_beacon_timestamp(discovered.sent_at_unix_secs, now));
+}
+
+#[test]
+fn updater_semver_comparison_and_anti_downgrade() {
+    assert_eq!(
+        parse_semver("0.1.0"),
+        Some(SemverTriple {
+            major: 0,
+            minor: 1,
+            patch: 0
+        })
+    );
+    assert_eq!(
+        parse_semver("v0.2.1"),
+        Some(SemverTriple {
+            major: 0,
+            minor: 2,
+            patch: 1
+        })
+    );
+    assert_eq!(
+        parse_semver("v1.0.0-rc.1"),
+        Some(SemverTriple {
+            major: 1,
+            minor: 0,
+            patch: 0
+        })
+    );
+    assert_eq!(parse_semver("not-a-version"), None);
+
+    assert!(is_newer_version("0.1.0", "0.2.0"));
+    assert!(is_newer_version("0.1.0", "v0.1.1"));
+    assert!(is_newer_version("0.9.9", "1.0.0"));
+    assert!(!is_newer_version("0.2.0", "0.2.0"));
+    assert!(!is_newer_version("0.2.0", "0.1.9"));
+    assert!(!is_newer_version("1.0.0", "invalid"));
+}
+
+#[test]
+fn updater_https_allowlist_and_sha256_verification() {
+    assert!(validate_allowed_https_url(
+        "https://api.github.com/repos/EshanSahir/CamBus/releases/latest"
+    )
+    .is_ok());
+    assert!(validate_allowed_https_url(
+        "https://objects.githubusercontent.com/github-production-release-asset-123/CamBus.exe"
+    )
+    .is_ok());
+    assert!(validate_allowed_https_url("http://github.com/EshanSahir/CamBus").is_err());
+    assert!(validate_allowed_https_url("https://evil.example.com/CamBus.exe").is_err());
+
+    let checksums = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa  CamBus-0.2.0-win64-portable.zip\n\
+                     b94d27b9934d3e08a52e52d7da7dabfac484efe37a5380ee9088f7ace2efcde9 *CamBus-0.2.0-Setup-x64.exe\n";
+    let parsed = parse_checksum_for_file(checksums, "CamBus-0.2.0-Setup-x64.exe")
+        .expect("checksum entry found");
+    assert_eq!(
+        parsed,
+        "b94d27b9934d3e08a52e52d7da7dabfac484efe37a5380ee9088f7ace2efcde9"
+    );
+    assert!(parse_checksum_for_file(checksums, "missing.exe").is_none());
+
+    assert!(verify_sha256_bytes(b"hello world", &parsed).is_ok());
+    assert!(verify_sha256_bytes(b"tampered!", &parsed).is_err());
 }

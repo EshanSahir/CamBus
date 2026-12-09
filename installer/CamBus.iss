@@ -4,7 +4,7 @@
 ; scoped Windows Firewall + qWave QoS configuration, and optional user-data wipe.
 
 #ifndef AppVersion
-  #define AppVersion "0.1.0"
+  #define AppVersion "0.2.0"
 #endif
 
 #ifndef StageDir
@@ -17,7 +17,7 @@
 
 #define AppName "CamBus"
 #define AppPublisher "CamBus Contributors"
-#define AppURL "https://github.com/cambus-project/cambus"
+#define AppURL "https://github.com/EshanSahir/CamBus"
 
 [Setup]
 AppId={{7E29B6C4-3B51-4F2A-9D8E-6C1A0B4F8E21}

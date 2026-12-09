@@ -1,6 +1,6 @@
 [package]
 name = "cambus-media"
-version = "0.1.0"
+version = "0.2.0"
 edition = "2021"
 description = "CamBus Windows Media Foundation capture, D3D11VA hardware H.264 encode/decode, and RowPitch-safe NV12 staging pipeline"
 

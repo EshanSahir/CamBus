@@ -4,6 +4,7 @@ pub mod dpapi;
 pub mod link_engine;
 pub mod media_socket;
 pub mod power;
+pub mod updater;
 pub mod wifi_direct;
 
 use std::io;
@@ -38,6 +39,11 @@ pub use media_socket::{
 pub use power::{
     boost_distribution_thread, boost_mmcss_thread, disable_process_power_throttling,
     keep_system_awake, ExecutionGuard, MmcssThreadGuard, ProcessPowerThrottlingGuard,
+};
+pub use updater::{
+    check_for_update, default_updates_dir, download_and_verify_update, is_newer_version,
+    launch_silent_installer, parse_checksum_for_file, parse_semver, validate_allowed_https_url,
+    verify_sha256_bytes, ReleaseUpdateInfo, SemverTriple, GITHUB_LATEST_RELEASE_URL,
 };
 pub use wifi_direct::{
     register_headless_custom_pairing, WifiDirectConfig, WifiDirectInboundEvent,

@@ -15,8 +15,9 @@ use windows::Win32::UI::WindowsAndMessaging::{
     DestroyIcon, DestroyMenu, DestroyWindow, DispatchMessageW, GetCursorPos, GetMessageW,
     GetWindowLongPtrW, MessageBoxW, PeekMessageW, PostMessageW, PostQuitMessage, RegisterClassExW,
     SetForegroundWindow, SetWindowLongPtrW, TrackPopupMenu, TranslateMessage, CW_USEDEFAULT,
-    GWLP_USERDATA, HICON, HMENU, ICONINFO, IDYES, MB_ICONINFORMATION, MB_ICONQUESTION, MB_OK,
-    MB_TOPMOST, MB_YESNO, MF_SEPARATOR, MF_STRING, MSG, PM_REMOVE, TPM_BOTTOMALIGN, TPM_LEFTALIGN,
+    GWLP_USERDATA, HICON, HMENU, ICONINFO, IDYES, MB_ICONINFORMATION, MB_ICONQUESTION,
+    MB_ICONWARNING, MB_OK, MB_TOPMOST, MB_YESNO, MF_SEPARATOR, MF_STRING, MSG, PM_REMOVE,
+    TPM_BOTTOMALIGN, TPM_LEFTALIGN,
     WM_APP, WM_COMMAND, WM_DESTROY, WM_LBUTTONDBLCLK, WM_QUIT, WM_RBUTTONUP, WNDCLASSEXW,
 };
 
@@ -32,6 +33,7 @@ const MENU_ID_UNREG_DSHOW: usize = 3002;
 const MENU_ID_DIAGNOSTICS: usize = 3003;
 const MENU_ID_UNPAIR_ALL: usize = 3004;
 const MENU_ID_QUIT: usize = 3005;
+const MENU_ID_CHECK_UPDATES: usize = 3006;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ServerVisualState {
@@ -249,7 +251,7 @@ fn run_server_tray_thread(
 
         let ctx = Box::new(ServerTrayContext {
             status: Arc::clone(&status),
-            actions,
+            actions: Arc::clone(&actions),
             idle_icon,
             connected_icon,
             live_icon,
@@ -258,6 +260,7 @@ fn run_server_tray_thread(
         let ctx_ptr = Box::into_raw(ctx);
         SetWindowLongPtrW(hwnd, GWLP_USERDATA, ctx_ptr as isize);
         hwnd_out.store(hwnd.0 as isize, Ordering::Release);
+        spawn_update_check(hwnd.0 as isize, actions, Some(Arc::clone(&closed)), false);
 
         let mut msg = MSG::default();
         loop {
@@ -378,6 +381,9 @@ unsafe extern "system" fn server_tray_wnd_proc(
                         );
                     }
                 }
+                MENU_ID_CHECK_UPDATES => {
+                    spawn_update_check(hwnd.0 as isize, Arc::clone(&ctx.actions), None, true);
+                }
                 MENU_ID_QUIT => {
                     ctx.actions.on_quit();
                     PostQuitMessage(0);
@@ -419,6 +425,12 @@ unsafe fn show_server_menu(hwnd: HWND, ctx: &ServerTrayContext) {
     );
     let _ = AppendMenuW(menu, MF_STRING, MENU_ID_DIAGNOSTICS, w!("Show Diagnostics"));
     let _ = AppendMenuW(menu, MF_STRING, MENU_ID_UNPAIR_ALL, w!("Unpair All Devices"));
+    let _ = AppendMenuW(
+        menu,
+        MF_STRING,
+        MENU_ID_CHECK_UPDATES,
+        w!("Check for Updates..."),
+    );
     let _ = AppendMenuW(menu, MF_SEPARATOR, 0, None);
     let _ = AppendMenuW(menu, MF_STRING, MENU_ID_QUIT, w!("Quit CamBus Server"));
 
@@ -501,4 +513,122 @@ unsafe fn create_circle_icon(fill_argb: u32, border_argb: u32) -> HICON {
         let _ = DeleteObject(mask_bmp);
     }
     icon
+}
+
+fn spawn_update_check(
+    hwnd_raw: isize,
+    actions: Arc<dyn ServerTrayActions>,
+    closed: Option<Arc<AtomicBool>>,
+    interactive: bool,
+) {
+    std::thread::Builder::new()
+        .name("cambus-server-updater".into())
+        .spawn(move || {
+            if !interactive {
+                std::thread::sleep(std::time::Duration::from_secs(6));
+                if closed.as_ref().is_some_and(|c| c.load(Ordering::Acquire)) {
+                    return;
+                }
+            }
+            let current = env!("CARGO_PKG_VERSION");
+            match cambus_net::check_for_update(current) {
+                Ok(Some(info)) => {
+                    if closed.as_ref().is_some_and(|c| c.load(Ordering::Acquire)) {
+                        return;
+                    }
+                    let title: Vec<u16> = "CamBus Update Available"
+                        .encode_utf16()
+                        .chain(std::iter::once(0))
+                        .collect();
+                    let body: Vec<u16> = format!(
+                        "CamBus {} is available (installed: {}).\n\nDownload, SHA-256 verify, and install now?",
+                        info.version, current
+                    )
+                    .encode_utf16()
+                    .chain(std::iter::once(0))
+                    .collect();
+                    let choice = unsafe {
+                        MessageBoxW(
+                            None,
+                            PCWSTR(body.as_ptr()),
+                            PCWSTR(title.as_ptr()),
+                            MB_YESNO | MB_ICONINFORMATION | MB_TOPMOST,
+                        )
+                    };
+                    if choice == IDYES {
+                        let dir = cambus_net::default_updates_dir();
+                        match cambus_net::download_and_verify_update(&info, &dir)
+                            .and_then(|p| cambus_net::launch_silent_installer(&p))
+                        {
+                            Ok(()) => {
+                                actions.on_quit();
+                                unsafe {
+                                    let _ = PostMessageW(
+                                        HWND(hwnd_raw as *mut std::ffi::c_void),
+                                        WM_APP_QUIT,
+                                        WPARAM(0),
+                                        LPARAM(0),
+                                    );
+                                }
+                            }
+                            Err(e) => {
+                                let err_t: Vec<u16> = "CamBus Update Failed"
+                                    .encode_utf16()
+                                    .chain(std::iter::once(0))
+                                    .collect();
+                                let err_b: Vec<u16> = format!("Failed to apply update:\n{e}")
+                                    .encode_utf16()
+                                    .chain(std::iter::once(0))
+                                    .collect();
+                                unsafe {
+                                    let _ = MessageBoxW(
+                                        None,
+                                        PCWSTR(err_b.as_ptr()),
+                                        PCWSTR(err_t.as_ptr()),
+                                        MB_OK | MB_ICONWARNING | MB_TOPMOST,
+                                    );
+                                }
+                            }
+                        }
+                    }
+                }
+                Ok(None) if interactive => {
+                    let t: Vec<u16> = "CamBus Updater"
+                        .encode_utf16()
+                        .chain(std::iter::once(0))
+                        .collect();
+                    let b: Vec<u16> = format!("CamBus Server {current} is up to date.")
+                        .encode_utf16()
+                        .chain(std::iter::once(0))
+                        .collect();
+                    unsafe {
+                        let _ = MessageBoxW(
+                            None,
+                            PCWSTR(b.as_ptr()),
+                            PCWSTR(t.as_ptr()),
+                            MB_OK | MB_ICONINFORMATION | MB_TOPMOST,
+                        );
+                    }
+                }
+                Err(e) if interactive => {
+                    let t: Vec<u16> = "CamBus Updater"
+                        .encode_utf16()
+                        .chain(std::iter::once(0))
+                        .collect();
+                    let b: Vec<u16> = format!("Could not check for updates:\n{e}")
+                        .encode_utf16()
+                        .chain(std::iter::once(0))
+                        .collect();
+                    unsafe {
+                        let _ = MessageBoxW(
+                            None,
+                            PCWSTR(b.as_ptr()),
+                            PCWSTR(t.as_ptr()),
+                            MB_OK | MB_ICONWARNING | MB_TOPMOST,
+                        );
+                    }
+                }
+                _ => {}
+            }
+        });
 }

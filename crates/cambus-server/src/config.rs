@@ -11,6 +11,8 @@ pub enum ServerAction {
     Status,
     Diagnostics,
     UnpairAll,
+    CheckUpdate,
+    Update,
     Help,
 }
 
@@ -70,6 +72,8 @@ impl ServerConfig {
                 "--status" => cfg.action = ServerAction::Status,
                 "--diagnostics" => cfg.action = ServerAction::Diagnostics,
                 "--unpair-all" => cfg.action = ServerAction::UnpairAll,
+                "--check-update" => cfg.action = ServerAction::CheckUpdate,
+                "--update" => cfg.action = ServerAction::Update,
                 "--name" => {
                     cfg.display_name = iter
                         .next()
@@ -157,6 +161,8 @@ Options:
   --status                   Print local identity, paired peers, and tri-plane network status
   --diagnostics              Print full diagnostics bundle (consent, logs, panic history, DShow, network)
   --unpair-all               Revoke all paired peers from DPAPI trust store and exit
+  --check-update             Check GitHub Releases for a newer CamBus version and exit
+  --update                   Download, SHA-256 verify, and silently install the latest release
   -h, --help                 Show this help message"
     }
 }

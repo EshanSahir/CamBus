@@ -9,6 +9,8 @@ pub enum ClientAction {
     Status,
     Diagnostics,
     UnpairAll,
+    CheckUpdate,
+    Update,
     Help,
 }
 
@@ -70,6 +72,8 @@ impl ClientConfig {
                 "--status" => cfg.action = ClientAction::Status,
                 "--diagnostics" => cfg.action = ClientAction::Diagnostics,
                 "--unpair-all" => cfg.action = ClientAction::UnpairAll,
+                "--check-update" => cfg.action = ClientAction::CheckUpdate,
+                "--update" => cfg.action = ClientAction::Update,
                 "--server" => {
                     let v = iter
                         .next()
@@ -155,6 +159,8 @@ Options:
   --status                   Print local identity, paired peers, and tri-plane network status
   --diagnostics              Print full diagnostics bundle (consent, logs, panic history, hardware)
   --unpair-all               Revoke all paired peers from DPAPI trust store and exit
+  --check-update             Check GitHub Releases for a newer CamBus version and exit
+  --update                   Download, SHA-256 verify, and silently install the latest release
   -h, --help                 Show this help message"
     }
 }

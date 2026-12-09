@@ -1,5 +1,8 @@
 use cambus_media::d3d11::enumerate_dxgi_adapters;
-use cambus_net::{check_wlan_concurrency, enumerate_adapters, DpapiStore};
+use cambus_net::{
+    check_for_update, check_wlan_concurrency, default_updates_dir, download_and_verify_update,
+    enumerate_adapters, launch_silent_installer, DpapiStore,
+};
 use cambus_server::config::{ServerAction, ServerConfig};
 use cambus_server::dshow::{detect_dshow_status, register_dshow_dlls, unregister_dshow_dlls};
 use cambus_server::runtime::{
@@ -67,6 +70,12 @@ fn main() {
                     std::process::exit(1);
                 }
             }
+        }
+        ServerAction::CheckUpdate => {
+            run_check_update_cli();
+        }
+        ServerAction::Update => {
+            run_self_update_cli();
         }
         ServerAction::Run => {
             let _single_instance = match SingleInstanceGuard::acquire(SERVER_SINGLE_INSTANCE_MUTEX)
@@ -158,6 +167,60 @@ fn print_diagnostics(cfg: &ServerConfig) {
                 "  - [{}] {} (VEN_{:04X}, sw={})",
                 g.index, g.description, g.vendor_id, g.is_software
             );
+        }
+    }
+}
+
+fn run_check_update_cli() {
+    let current = env!("CARGO_PKG_VERSION");
+    match check_for_update(current) {
+        Ok(Some(info)) => {
+            println!(
+                "Update available: CamBus {} -> {} ({})",
+                current, info.version, info.release_url
+            );
+            println!("Installer: {}", info.installer_url);
+        }
+        Ok(None) => {
+            println!("CamBus {} is already up to date.", current);
+        }
+        Err(e) => {
+            eprintln!("Update check failed: {e}");
+            std::process::exit(1);
+        }
+    }
+}
+
+fn run_self_update_cli() {
+    let current = env!("CARGO_PKG_VERSION");
+    match check_for_update(current) {
+        Ok(Some(info)) => {
+            println!(
+                "Downloading CamBus {} ({})...",
+                info.version, info.installer_name
+            );
+            let dir = default_updates_dir();
+            match download_and_verify_update(&info, &dir) {
+                Ok(path) => {
+                    println!("SHA-256 verified: {}", path.display());
+                    if let Err(e) = launch_silent_installer(&path) {
+                        eprintln!("Failed to launch installer: {e}");
+                        std::process::exit(1);
+                    }
+                    println!("Silent installer launched; CamBus will restart shortly.");
+                }
+                Err(e) => {
+                    eprintln!("Update download/verification failed: {e}");
+                    std::process::exit(1);
+                }
+            }
+        }
+        Ok(None) => {
+            println!("CamBus {} is already up to date.", current);
+        }
+        Err(e) => {
+            eprintln!("Update check failed: {e}");
+            std::process::exit(1);
         }
     }
 }

@@ -18,6 +18,7 @@ No OBS. No VDO.Ninja. No `usbip-win2`. No `libwebrtc`. Zero cloud servers or tel
   - Salted `ChaCha20-Poly1305` AEAD with automatic key rotation (`600s` / `2^20` packets) and `ZeroizeOnDrop`
   - Client webcam closes completely when no app is viewing (`LED OFF`), plus `Ctrl + Alt + Backspace` panic kill-switch
   - ASLR, DEP, High-Entropy VA, Control Flow Guard (`/guard:cf`), `/GS`, `/MT` static CRT, `SetDefaultDllDirectories` DLL-hijack defense, and `Private`-profile-only firewall rules
+- **Built-in SHA-256 Auto-Updater:** Both Client and Server check GitHub Releases over TLS 1.2/1.3 (`--check-update`, `--update`, or tray **Check for Updates...**), verify the installer against `CamBus-<version>-checksums.txt`, and upgrade cleanly via Inno Setup.
 
 ---
 

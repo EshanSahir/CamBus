@@ -2,6 +2,12 @@
 
 All notable changes to CamBus are documented in this file.
 
+## [0.2.0] - 2026-12-09
+### Auto-Updater & Installer Polish
+- **Built-in Self-Updater (`cambus-net::updater`):** Both `cambus-client.exe` and `cambus-server.exe` now check `https://api.github.com/repos/EshanSahir/CamBus/releases/latest` over TLS 1.2/1.3 (WinHTTP, HTTPS-only allowlisted hosts, anti-downgrade semver check), verify `CamBus-<version>-Setup-x64.exe` against `CamBus-<version>-checksums.txt` (`SHA-256` via `ring`), and launch the UAC-elevated Inno Setup installer with `/SILENT /CLOSEAPPLICATIONS /RESTARTAPPLICATIONS`.
+- **CLI & System Tray Integration:** Added `--check-update` and `--update` flags to both Client and Server CLIs, **"Check for Updates..."** in both tray menus, and a non-blocking background update check 6 seconds after tray startup.
+- **Installer URL Fix:** Updated `AppURL` in `installer/CamBus.iss` to `https://github.com/EshanSahir/CamBus`.
+
 ## [0.1.0] - 2026-12-09
 ### Initial Public Release
 - **100% First-Party Stack:** Custom Rust + C++20 remote webcam system for Windows 10/11 with zero third-party virtual-camera or WebRTC dependencies.
