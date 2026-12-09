@@ -125,7 +125,7 @@ checksum = "776dfebd015e2d8732c684a2c71003674ccb49457b539b9e82151ba38e96dd7c"
 
 [[package]]
 name = "cambus-client"
-version = "0.2.0"
+version = "0.2.1"
 dependencies = [
  "cambus-media",
  "cambus-net",
@@ -141,7 +141,7 @@ dependencies = [
 
 [[package]]
 name = "cambus-media"
-version = "0.2.0"
+version = "0.2.1"
 dependencies = [
  "cambus-proto",
  "cambus-shm",
@@ -154,7 +154,7 @@ dependencies = [
 
 [[package]]
 name = "cambus-net"
-version = "0.2.0"
+version = "0.2.1"
 dependencies = [
  "bytes",
  "cambus-proto",
@@ -174,7 +174,7 @@ dependencies = [
 
 [[package]]
 name = "cambus-proto"
-version = "0.2.0"
+version = "0.2.1"
 dependencies = [
  "chacha20poly1305 0.10.1",
  "ed25519-dalek",
@@ -192,7 +192,7 @@ dependencies = [
 
 [[package]]
 name = "cambus-server"
-version = "0.2.0"
+version = "0.2.1"
 dependencies = [
  "cambus-media",
  "cambus-net",
@@ -208,7 +208,7 @@ dependencies = [
 
 [[package]]
 name = "cambus-shm"
-version = "0.2.0"
+version = "0.2.1"
 dependencies = [
  "thiserror",
  "windows",

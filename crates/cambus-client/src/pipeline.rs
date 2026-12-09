@@ -436,14 +436,12 @@ async fn run_connected_session(
         }
     });
 
-    // Task 2: Send encrypted CamBus-RTM UDP packets with 50-150us micro-pacing on large bursts.
+    // Task 2: Send encrypted CamBus-RTM UDP packets immediately without OS timer-tick stalls.
+    // (On Windows, tokio::time::sleep(<1ms) rounds up to the 15.6ms timer tick per packet.)
     let udp_send_sock = Arc::clone(&udp_sock);
     let udp_task = tokio::spawn(async move {
-        while let Some((pkt, pace)) = udp_pkt_rx.recv().await {
+        while let Some((pkt, _pace)) = udp_pkt_rx.recv().await {
             let _ = udp_send_sock.send_to(&pkt, media_peer).await;
-            if pace {
-                tokio::time::sleep(Duration::from_micros(75)).await;
-            }
         }
     });
 

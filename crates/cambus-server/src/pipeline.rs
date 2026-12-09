@@ -127,6 +127,150 @@ impl ServerMediaReceiver {
         dropped
     }
 
+    pub fn process_datagram_shared(
+        &mut self,
+        packet: &[u8],
+        shm_mutex: &Mutex<ShmWriter>,
+        now: Instant,
+    ) -> Result<DatagramOutcome, cambus_media::MediaError> {
+        self.metrics.packets_rx += 1;
+        self.metrics.bytes_rx += packet.len() as u64;
+
+        let (hdr, plaintext) = match self.cipher.decrypt_packet(packet) {
+            Ok(v) => v,
+            Err(_) => match self.next_cipher.decrypt_packet(packet) {
+                Ok(v) => {
+                    let new_epoch = self.rotate_keys();
+                    tracing::info!("Rotated Server MediaCipher to key_epoch={new_epoch}");
+                    v
+                }
+                Err(_) => {
+                    self.metrics.dropped_auth += 1;
+                    return Ok(DatagramOutcome {
+                        decoded_frames: 0,
+                        pli_frame_id: None,
+                        fec_recovered: false,
+                        last_frame_id: None,
+                    });
+                }
+            },
+        };
+
+        if self.replay.accept(hdr.frame_id, hdr.slice_idx).is_err() {
+            self.metrics.dropped_replay += 1;
+            return Ok(DatagramOutcome {
+                decoded_frames: 0,
+                pli_frame_id: None,
+                fec_recovered: false,
+                last_frame_id: None,
+            });
+        }
+
+        let outcome = match self.reassembler.push_shard(&hdr, plaintext, now) {
+            Ok(o) => o,
+            Err(_) => {
+                return Ok(DatagramOutcome {
+                    decoded_frames: 0,
+                    pli_frame_id: None,
+                    fec_recovered: false,
+                    last_frame_id: None,
+                });
+            }
+        };
+        self.metrics.max_in_flight_seen = self
+            .metrics
+            .max_in_flight_seen
+            .max(self.reassembler.in_flight_count());
+
+        match outcome {
+            ReassembleOutcome::Pending => Ok(DatagramOutcome {
+                decoded_frames: 0,
+                pli_frame_id: None,
+                fec_recovered: false,
+                last_frame_id: None,
+            }),
+            ReassembleOutcome::DroppedLate => {
+                self.metrics.dropped_late += 1;
+                Ok(DatagramOutcome {
+                    decoded_frames: 0,
+                    pli_frame_id: None,
+                    fec_recovered: false,
+                    last_frame_id: None,
+                })
+            }
+            ReassembleOutcome::DuplicateShard => {
+                self.metrics.duplicate_shards += 1;
+                Ok(DatagramOutcome {
+                    decoded_frames: 0,
+                    pli_frame_id: None,
+                    fec_recovered: false,
+                    last_frame_id: None,
+                })
+            }
+            ReassembleOutcome::EvictedIncomplete { dropped_frame_id } => {
+                self.metrics.evicted_frames += 1;
+                Ok(DatagramOutcome {
+                    decoded_frames: 0,
+                    pli_frame_id: Some(dropped_frame_id),
+                    fec_recovered: false,
+                    last_frame_id: None,
+                })
+            }
+            ReassembleOutcome::FrameReady {
+                frame,
+                evicted_incomplete,
+            } => {
+                self.replay.mark_frame_completed(frame.frame_id);
+                if frame.fec_recovered {
+                    self.metrics.fec_recovered_frames += 1;
+                }
+                if evicted_incomplete.is_some() {
+                    self.metrics.evicted_frames += 1;
+                }
+                let mut pli_needed = evicted_incomplete;
+                let mut guard = shm_mutex.lock().unwrap();
+                let (_, req_w, req_h, _, _, _) = guard.read_requested_format();
+                let target_dims = if req_w >= 320 && req_h >= 240 {
+                    Some((req_w, req_h))
+                } else {
+                    None
+                };
+                let published = match self.decoder.decode_into_shm(
+                    &frame.data,
+                    frame.pts_us,
+                    &mut guard,
+                    target_dims,
+                    frame.is_keyframe,
+                ) {
+                    Ok(n) => n,
+                    Err(e) if e.is_device_lost() => {
+                        tracing::warn!("Server decoder GPU TDR/DeviceLost ({e}); rebuilding D3D11VA pipeline");
+                        let _ = self.decoder.rebuild(None);
+                        pli_needed = Some(frame.frame_id);
+                        0
+                    }
+                    Err(MediaError::CorruptedBitstream(reason)) => {
+                        tracing::warn!("Corrupted Annex-B frame {} dropped ({reason}); requesting PLI", frame.frame_id);
+                        pli_needed = Some(frame.frame_id);
+                        0
+                    }
+                    Err(e) => return Err(e),
+                };
+                drop(guard);
+                if published > 0 {
+                    self.metrics.decoded_frames += published as u64;
+                    self.metrics.shm_published_frames += published as u64;
+                }
+                Ok(DatagramOutcome {
+                    decoded_frames: published,
+                    pli_frame_id: pli_needed,
+                    fec_recovered: frame.fec_recovered,
+                    last_frame_id: Some(frame.frame_id),
+                })
+            }
+        }
+    }
+
     pub fn process_datagram(
         &mut self,
         packet: &[u8],
@@ -576,20 +720,17 @@ async fn run_server_session(
 
             while !decode_stop_thread.load(Ordering::Acquire) {
                 match pkt_rx.recv_timeout(Duration::from_millis(2)) {
-                    Ok(pkt) => {
-                        let mut guard = shm_worker.lock().unwrap();
-                        let (_, req_w, req_h, _, _, _) = guard.read_requested_format();
-                        let target = if req_w >= 320 && req_h >= 240 {
-                            Some((req_w, req_h))
-                        } else {
-                            None
-                        };
-                        if let Ok(out) =
-                            rx_pipe.process_datagram(&pkt, &mut guard, target, Instant::now())
-                        {
-                            if let Some(fid) = out.pli_frame_id {
-                                let _ = pli_tx.send(fid);
+                    Ok(first_pkt) => {
+                        let mut pkt_opt = Some(first_pkt);
+                        while let Some(pkt) = pkt_opt {
+                            if let Ok(out) =
+                                rx_pipe.process_datagram_shared(&pkt, &shm_worker, Instant::now())
+                            {
+                                if let Some(fid) = out.pli_frame_id {
+                                    let _ = pli_tx.send(fid);
+                                }
                             }
+                            pkt_opt = pkt_rx.try_recv().ok();
                         }
                         *metrics_thread.lock().unwrap() = rx_pipe.metrics().clone();
                     }

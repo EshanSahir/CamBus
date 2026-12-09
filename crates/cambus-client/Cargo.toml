@@ -1,6 +1,6 @@
 [package]
 name = "cambus-client"
-version = "0.2.0"
+version = "0.2.1"
 edition = "2021"
 description = "CamBus Client daemon: physical webcam capture, GPU H.264 low-latency encode, CamBus-RTM UDP+FEC+AEAD, demand wake/sleep, tray indicator & panic hotkey"
 build = "build.rs"

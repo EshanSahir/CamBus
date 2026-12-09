@@ -4,7 +4,7 @@
 ; scoped Windows Firewall + qWave QoS configuration, and optional user-data wipe.
 
 #ifndef AppVersion
-  #define AppVersion "0.2.0"
+  #define AppVersion "0.2.1"
 #endif
 
 #ifndef StageDir

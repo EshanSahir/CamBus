@@ -1,6 +1,6 @@
 [package]
 name = "cambus-server"
-version = "0.2.0"
+version = "0.2.1"
 edition = "2021"
 description = "CamBus Server daemon: UDP+FEC+Noise decrypt, 1-frame eviction, D3D11VA decode, cambus-shm triple-buffer writer, DirectShow registration/detection, and tray UI"
 build = "build.rs"

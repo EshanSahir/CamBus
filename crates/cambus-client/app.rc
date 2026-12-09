@@ -4,8 +4,8 @@
 #define VFT2_UNKNOWN      0x00000000L
 
 VS_VERSION_INFO VERSIONINFO
- FILEVERSION 0,2,0,0
- PRODUCTVERSION 0,2,0,0
+ FILEVERSION 0,2,1,0
+ PRODUCTVERSION 0,2,1,0
  FILEFLAGSMASK 0x3fL
 #ifdef _DEBUG
  FILEFLAGS 0x1L
@@ -22,12 +22,12 @@ BEGIN
         BEGIN
             VALUE "CompanyName", "CamBus Contributors\0"
             VALUE "FileDescription", "CamBus Client (Webcam Capture & Low-Latency Streamer)\0"
-            VALUE "FileVersion", "0.2.0.0\0"
+            VALUE "FileVersion", "0.2.1.0\0"
             VALUE "InternalName", "cambus-client.exe\0"
             VALUE "LegalCopyright", "Copyright (c) 2026 CamBus Contributors (MIT License)\0"
             VALUE "OriginalFilename", "cambus-client.exe\0"
             VALUE "ProductName", "CamBus\0"
-            VALUE "ProductVersion", "0.2.0\0"
+            VALUE "ProductVersion", "0.2.1\0"
         END
     END
     BLOCK "VarFileInfo"

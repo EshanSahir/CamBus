@@ -2,6 +2,11 @@
 
 All notable changes to CamBus are documented in this file.
 
+## [0.2.1] - 2026-12-09
+### Low-Latency & FPS Fix
+- **Eliminated 15.6ms-per-Packet Windows Timer Stall (`cambus-client`):** Removed `tokio::time::sleep(75us)` from the UDP media sender loop. On Windows, sub-millisecond `tokio::time::sleep` rounds up to the 15.625ms OS timer tick per packet, throttling multi-packet frames to ~3–5 FPS with heavy stutter.
+- **Zero-Contention Server Decode Batching (`cambus-server`):** Added `ServerMediaReceiver::process_datagram_shared` so the shared-memory mutex is only acquired when a complete frame is ready to decode into SHM, and batched `pkt_rx.try_recv()` draining to eliminate per-packet mutex and wakeup overhead.
+
 ## [0.2.0] - 2026-12-09
 ### Auto-Updater & Installer Polish
 - **Built-in Self-Updater (`cambus-net::updater`):** Both `cambus-client.exe` and `cambus-server.exe` now check `https://api.github.com/repos/EshanSahir/CamBus/releases/latest` over TLS 1.2/1.3 (WinHTTP, HTTPS-only allowlisted hosts, anti-downgrade semver check), verify `CamBus-<version>-Setup-x64.exe` against `CamBus-<version>-checksums.txt` (`SHA-256` via `ring`), and launch the UAC-elevated Inno Setup installer with `/SILENT /CLOSEAPPLICATIONS /RESTARTAPPLICATIONS`.
