@@ -633,6 +633,24 @@ async fn run_server_session(
     let mut prev_evicted_frames = 0u64;
     let mut placeholder_idx = 0u32;
 
+    // Dedicated cancel-safe reader task so tokio::select! timer ticks never cancel read_wire_frame().
+    let (ctrl_in_tx, mut ctrl_in_rx) = tokio::sync::mpsc::channel::<ControlMsg>(64);
+    let ctrl_reader_task = tokio::spawn(async move {
+        loop {
+            match ctrl_rx.recv().await {
+                Ok(msg) => {
+                    if ctrl_in_tx.send(msg).await.is_err() {
+                        break;
+                    }
+                }
+                Err(e) => {
+                    tracing::debug!("Server control reader closed: {e}");
+                    break;
+                }
+            }
+        }
+    });
+
     let mut poll_tick = tokio::time::interval(Duration::from_millis(20));
     let mut telemetry_tick = tokio::time::interval(Duration::from_millis(200));
     let mut hb_tick = tokio::time::interval(Duration::from_millis(500));
@@ -781,10 +799,13 @@ async fn run_server_session(
                     break;
                 }
             }
-            msg_res = ctrl_rx.recv() => {
-                let msg = match msg_res {
-                    Ok(m) => m,
-                    Err(_) => break,
+            msg_opt = ctrl_in_rx.recv() => {
+                let msg = match msg_opt {
+                    Some(m) => m,
+                    None => {
+                        tracing::info!("Control channel closed by Client");
+                        break;
+                    }
                 };
                 last_client_msg = Instant::now();
                 match msg {
@@ -824,6 +845,7 @@ async fn run_server_session(
     }
 
     decode_stop.store(true, Ordering::Release);
+    ctrl_reader_task.abort();
     udp_task.abort();
     pli_task.abort();
     let _ = tokio::task::spawn_blocking(move || {

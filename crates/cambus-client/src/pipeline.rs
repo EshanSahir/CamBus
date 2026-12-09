@@ -447,6 +447,24 @@ async fn run_connected_session(
         }
     });
 
+    // Dedicated cancel-safe reader task so tokio::select! timer ticks never cancel read_wire_frame().
+    let (ctrl_in_tx, mut ctrl_in_rx) = tokio::sync::mpsc::channel::<ControlMsg>(64);
+    let ctrl_reader_task = tokio::spawn(async move {
+        loop {
+            match ctrl_rx.recv().await {
+                Ok(msg) => {
+                    if ctrl_in_tx.send(msg).await.is_err() {
+                        break;
+                    }
+                }
+                Err(e) => {
+                    tracing::debug!("Client control reader closed: {e}");
+                    break;
+                }
+            }
+        }
+    });
+
     // Task 3: Periodic heartbeat & watchdog.
     let mut adaptive = AdaptiveController::new(plane);
     let mut hb_interval = tokio::time::interval(Duration::from_millis(500));
@@ -484,10 +502,13 @@ async fn run_connected_session(
                     }
                 }
             }
-            msg_res = ctrl_rx.recv() => {
-                let msg = match msg_res {
-                    Ok(m) => m,
-                    Err(_) => break,
+            msg_opt = ctrl_in_rx.recv() => {
+                let msg = match msg_opt {
+                    Some(m) => m,
+                    None => {
+                        tracing::info!("Control channel closed by Server");
+                        break;
+                    }
                 };
                 last_server_msg = Instant::now();
                 match msg {
@@ -565,6 +586,7 @@ async fn run_connected_session(
         let _ = worker_handle.join();
     })
     .await;
+    ctrl_reader_task.abort();
     fwd_task.abort();
     udp_task.abort();
     Ok(())

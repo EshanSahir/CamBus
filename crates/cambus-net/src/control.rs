@@ -33,8 +33,11 @@ const FRAME_NOISE_TRANSPORT: u8 = 0x03;
 /// Strict upper bound (64 KiB) enforced on control wire frame lengths BEFORE buffer allocation.
 pub const MAX_CONTROL_FRAME_BYTES: usize = 64 * 1024;
 
-/// Default timeout for TCP + TLS 1.3 + Noise_IK / SAS handshake completion.
+/// Default timeout for TCP + TLS 1.3 + Noise_IK handshake completion (known peers).
 pub const DEFAULT_HANDSHAKE_TIMEOUT: Duration = Duration::from_secs(5);
+
+/// Default timeout for first-time interactive 6-digit SAS pairing confirmation.
+pub const DEFAULT_PAIRING_TIMEOUT: Duration = Duration::from_secs(90);
 
 /// Automatic media key rotation thresholds (10 minutes or 2^20 packets).
 pub const DEFAULT_KEY_ROTATION_INTERVAL: Duration = Duration::from_secs(600);
@@ -735,20 +738,32 @@ impl ControlListener {
             limiter.check_allowed(peer_ip)?;
         }
 
-        let handshake_res = tokio::time::timeout(
-            self.handshake_timeout,
-            self.accept_handshake(tcp_stream, remote_addr, dpapi_store, trust_store, pairing_verifier),
-        )
-        .await;
+        let pre_auth_timeout = if self.handshake_timeout < DEFAULT_HANDSHAKE_TIMEOUT {
+            self.handshake_timeout
+        } else {
+            DEFAULT_PAIRING_TIMEOUT
+        };
+
+        let handshake_res = self
+            .accept_handshake_timed(
+                tcp_stream,
+                remote_addr,
+                dpapi_store,
+                trust_store,
+                pairing_verifier,
+                self.handshake_timeout,
+                pre_auth_timeout,
+            )
+            .await;
 
         match handshake_res {
-            Ok(Ok(session)) => {
+            Ok(session) => {
                 if let Ok(mut limiter) = self.rate_limiter.lock() {
                     limiter.record_success(peer_ip);
                 }
                 Ok(session)
             }
-            Ok(Err(err)) => {
+            Err(err) => {
                 if is_auth_or_malformed_failure(&err) {
                     if let Ok(mut limiter) = self.rate_limiter.lock() {
                         limiter.record_failure(peer_ip);
@@ -756,41 +771,79 @@ impl ControlListener {
                 }
                 Err(err)
             }
-            Err(_) => {
-                if let Ok(mut limiter) = self.rate_limiter.lock() {
-                    limiter.record_failure(peer_ip);
-                }
-                Err(NetError::Timeout(format!(
-                    "control handshake from {remote_addr} timed out after {:?}",
-                    self.handshake_timeout
-                )))
-            }
         }
     }
 
-    async fn accept_handshake(
+    #[allow(clippy::too_many_arguments)]
+    async fn accept_handshake_timed(
         &self,
         tcp_stream: TcpStream,
         remote_addr: SocketAddr,
         dpapi_store: Option<&DpapiStore>,
         trust_store: &mut TrustStore,
         pairing_verifier: &dyn PairingVerifier,
+        handshake_timeout: Duration,
+        pairing_timeout: Duration,
     ) -> Result<ControlSession, NetError> {
-        tcp_stream.set_nodelay(true)?;
+        let (mut stream, first_kind, first_payload) = tokio::time::timeout(handshake_timeout, async {
+            tcp_stream.set_nodelay(true)?;
+            let mut stream: Box<dyn AsyncStream> = if let Some(acceptor) = &self.tls_acceptor {
+                let tls_stream = acceptor
+                    .accept(tcp_stream)
+                    .await
+                    .map_err(|e| NetError::Tls(e.to_string()))?;
+                Box::new(tls_stream)
+            } else {
+                Box::new(tcp_stream)
+            };
+            let (first_kind, first_payload) = read_wire_frame(&mut stream).await?;
+            Ok::<_, NetError>((stream, first_kind, first_payload))
+        })
+        .await
+        .map_err(|_| {
+            NetError::Timeout(format!(
+                "control handshake from {remote_addr} timed out after {handshake_timeout:?}"
+            ))
+        })??;
 
-        let mut stream: Box<dyn AsyncStream> = if let Some(acceptor) = &self.tls_acceptor {
-            let tls_stream = acceptor
-                .accept(tcp_stream)
-                .await
-                .map_err(|e| NetError::Tls(e.to_string()))?;
-            Box::new(tls_stream)
+        let active_timeout = if first_kind == FRAME_PRE_AUTH_PAIRING {
+            pairing_timeout
         } else {
-            Box::new(tcp_stream)
+            handshake_timeout
         };
 
-        let expected_binding = self.tls_channel_binding.unwrap_or(NO_TLS_BINDING);
+        tokio::time::timeout(
+            active_timeout,
+            self.finish_accept_handshake(
+                stream,
+                first_kind,
+                first_payload,
+                remote_addr,
+                dpapi_store,
+                trust_store,
+                pairing_verifier,
+            ),
+        )
+        .await
+        .map_err(|_| {
+            NetError::Timeout(format!(
+                "control handshake from {remote_addr} timed out after {active_timeout:?}"
+            ))
+        })?
+    }
 
-        let (first_kind, first_payload) = read_wire_frame(&mut stream).await?;
+    #[allow(clippy::too_many_arguments)]
+    async fn finish_accept_handshake(
+        &self,
+        mut stream: Box<dyn AsyncStream>,
+        first_kind: u8,
+        first_payload: Vec<u8>,
+        remote_addr: SocketAddr,
+        dpapi_store: Option<&DpapiStore>,
+        trust_store: &mut TrustStore,
+        pairing_verifier: &dyn PairingVerifier,
+    ) -> Result<ControlSession, NetError> {
+        let expected_binding = self.tls_channel_binding.unwrap_or(NO_TLS_BINDING);
         match first_kind {
             FRAME_NOISE_HANDSHAKE => {
                 let mut hs = NoiseHandshake::new_responder(&self.identity.x25519_secret)?;
@@ -974,6 +1027,11 @@ pub async fn connect_control(
     trust_store: Option<&mut TrustStore>,
     pairing_verifier: &dyn PairingVerifier,
 ) -> Result<ControlSession, NetError> {
+    let timeout = if known_peer.is_some() {
+        DEFAULT_HANDSHAKE_TIMEOUT
+    } else {
+        DEFAULT_PAIRING_TIMEOUT
+    };
     connect_control_with_timeout(
         remote_addr,
         identity,
@@ -982,7 +1040,7 @@ pub async fn connect_control(
         dpapi_store,
         trust_store,
         pairing_verifier,
-        DEFAULT_HANDSHAKE_TIMEOUT,
+        timeout,
     )
     .await
 }
