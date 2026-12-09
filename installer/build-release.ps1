@@ -180,7 +180,7 @@ if (Test-Path $GuideDoc) {
     Copy-Item -Path $GuideDoc -Destination (Join-Path $StageDir "docs") -Force
 }
 
-foreach ($scriptName in @("setup-qos-and-firewall.ps1", "register-dshow.ps1")) {
+foreach ($scriptName in @("setup-qos-and-firewall.ps1", "register-dshow.ps1", "uninstall-cambus.ps1")) {
     $sp = Join-Path $RepoRoot "scripts\$scriptName"
     if (Test-Path $sp) {
         Copy-Item -Path $sp -Destination (Join-Path $StageDir "scripts") -Force

@@ -98,6 +98,7 @@ Source: "{#StageDir}\cambus-client.exe"; DestDir: "{app}"; Components: client; F
 
 ; Provisioning & diagnostic scripts
 Source: "{#StageDir}\scripts\setup-qos-and-firewall.ps1"; DestDir: "{app}\scripts"; Components: core; Flags: ignoreversion
+Source: "{#StageDir}\scripts\uninstall-cambus.ps1"; DestDir: "{app}\scripts"; Components: core; Flags: ignoreversion
 
 ; Legal, privacy, security, and deployment documentation
 Source: "{#StageDir}\LICENSE"; DestDir: "{app}"; Components: core; Flags: ignoreversion
@@ -165,11 +166,17 @@ end;
 procedure CurUninstallStepChanged(CurUninstallStep: TUninstallStep);
 var
   UserDataDir: String;
+  UpdatesDir: String;
   WipeData: Boolean;
 begin
   if CurUninstallStep = usPostUninstall then
   begin
     UserDataDir := ExpandConstant('{localappdata}\CamBus');
+    UpdatesDir := UserDataDir + '\updates';
+    if DirExists(UpdatesDir) then
+    begin
+      DelTree(UpdatesDir, True, True, True);
+    end;
     if DirExists(UserDataDir) then
     begin
       if ShouldWipeUserDataOnUninstall() then
