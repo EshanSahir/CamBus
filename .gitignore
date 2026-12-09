@@ -1,0 +1,24 @@
+# Build outputs
+/target/
+/dist/
+**/target/
+*.pdb
+*.obj
+*.lib
+*.exp
+*.res
+*.ilk
+*.log
+*.old.*
+
+# Native DirectShow build outputs
+/native/cambus_dshow/build/
+
+# IDE & OS files
+.vs/
+*.user
+*.suo
+.vscode/
+Thumbs.db
+Desktop.ini
+.DS_Store

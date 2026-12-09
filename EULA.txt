@@ -1,0 +1,79 @@
+CAMBUS END-USER LICENSE AGREEMENT (EULA)
+Version 0.1.0
+
+IMPORTANT -- READ CAREFULLY BEFORE INSTALLING, COPYING, OR USING CAMBUS.
+
+By installing, copying, or running CamBus ("Software", consisting of
+cambus-client.exe, cambus-server.exe, cambus_dshow_x64.dll,
+cambus_dshow_x86.dll, and associated scripts and documentation), you agree
+to the terms of this End-User License Agreement ("EULA"). If you do not
+agree, do not install or use the Software.
+
+1. LICENSE GRANT (MIT + THIRD-PARTY NOTICES)
+CamBus source code and first-party binaries are licensed under the MIT
+License (see LICENSE). Third-party Rust crate dependencies are licensed
+under their respective permissive open-source licenses as documented in
+THIRD_PARTY_NOTICES.md. Nothing in this EULA restricts rights granted to
+you under the MIT License or applicable open-source licenses.
+
+2. LOCAL-ONLY ARCHITECTURE & ZERO-TELEMETRY GUARANTEE
+CamBus operates strictly on your local devices and local network links
+(Direct Gigabit Ethernet, Local Area Network, or local Wi-Fi Direct
+peer-to-peer). CamBus contains NO cloud servers, NO remote relay servers,
+NO analytics, NO telemetry, and NO automatic crash or usage reporting. All
+cryptographic keys, paired peer records, and logs remain locally on your
+devices under your control.
+
+3. CAMERA CONSENT & MANDATORY VISUAL TRANSPARENCY
+CamBus accesses physical webcam hardware on the Client computer and
+exposes a virtual DirectShow camera on the Server computer.
+  a) First-Run Informed Consent: The Software requires explicit user
+     acceptance of these terms before capturing, pairing, or streaming.
+  b) Explicit Peer Pairing: Streaming is permitted only after explicit
+     mutual pairing verified with a 6-digit Short Authentication String
+     (SAS) PIN via Noise_IK, unless you explicitly override this via a
+     command-line test flag.
+  c) Active Capture Indicators: While the Client camera is active, CamBus
+     displays a system tray active indicator (red camera icon) and offers
+     an instant panic kill-switch hotkey (Ctrl+Alt+Backspace) and tray
+     control to terminate capture immediately. You agree not to disable,
+     obscure, or bypass capture indicators to conduct covert recording.
+
+4. LAWFUL USE, WIRETAPPING & TWO-PARTY CONSENT COMPLIANCE
+You are solely responsible for ensuring that your use of CamBus complies
+with all applicable local, state, federal, and international privacy,
+surveillance, workplace-monitoring, and wiretapping/eavesdropping laws
+(including two-party or all-party consent statutes, GDPR, CCPA/CPRA, and
+enterprise IT policies).
+  a) You may only capture and stream video from cameras and spaces where
+     you own the device or have explicit authorization and where all
+     affected individuals have received clear notice and provided any
+     legally required consent.
+  b) CamBus transmits video frames only and does not intentionally capture
+     or transport microphone audio; however, visual observation and
+     recording laws still apply to camera feeds.
+  c) Never use CamBus for unauthorized surveillance, stalking, covert
+     monitoring, or any unlawful purpose.
+
+5. SYSTEM CONFIGURATION CHANGES
+Installing and configuring CamBus may register COM DirectShow filters
+(cambus_dshow_x64.dll and cambus_dshow_x86.dll), create scoped Windows
+Firewall rules for local CamBus ports (UDP 47770, TCP 47771, UDP 47772),
+and configure Windows QoS/DSCP policies ("Do not use NLA" and ActiveStore
+DSCP 34 policies). Uninstalling CamBus removes these registrations and
+rules.
+
+6. DISCLAIMER OF WARRANTIES
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE, TITLE, AND NON-INFRINGEMENT. CAMBUS IS NOT
+DESIGNED, TESTED, OR CERTIFIED FOR LIFE-SAFETY, MEDICAL, EMERGENCY,
+CRITICAL INFRASTRUCTURE, OR HIGH-RISK SURVEILLANCE ENVIRONMENTS.
+
+7. LIMITATION OF LIABILITY
+IN NO EVENT SHALL THE AUTHORS, COPYRIGHT HOLDERS, OR CONTRIBUTORS BE
+LIABLE FOR ANY CLAIM, DAMAGES, OR OTHER LIABILITY, WHETHER IN AN ACTION OF
+CONTRACT, TORT, OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH
+THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE, INCLUDING ANY
+LOSS OF DATA, UNAUTHORIZED ACCESS RESULTING FROM MISCONFIGURED NETWORKS OR
+COMPROMISED CREDENTIALS, OR UNLAWFUL USE BY ANY USER.

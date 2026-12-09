@@ -1,0 +1,42 @@
+#include <winver.h>
+
+#ifndef CAMBUS_RC_FILENAME
+#define CAMBUS_RC_FILENAME "cambus_dshow.dll"
+#endif
+
+#ifndef CAMBUS_RC_DESC
+#define CAMBUS_RC_DESC "CamBus Virtual Camera DirectShow Source Filter"
+#endif
+
+VS_VERSION_INFO VERSIONINFO
+ FILEVERSION 1,0,0,0
+ PRODUCTVERSION 1,0,0,0
+ FILEFLAGSMASK VS_FFI_FILEFLAGSMASK
+#ifdef _DEBUG
+ FILEFLAGS VS_FF_DEBUG
+#else
+ FILEFLAGS 0x0L
+#endif
+ FILEOS VOS_NT_WINDOWS32
+ FILETYPE VFT_DLL
+ FILESUBTYPE VFT2_UNKNOWN
+BEGIN
+    BLOCK "StringFileInfo"
+    BEGIN
+        BLOCK "040904B0"
+        BEGIN
+            VALUE "CompanyName",      "CamBus Project\0"
+            VALUE "FileDescription",  CAMBUS_RC_DESC "\0"
+            VALUE "FileVersion",      "1.0.0.0\0"
+            VALUE "InternalName",     CAMBUS_RC_FILENAME "\0"
+            VALUE "LegalCopyright",   "Copyright (C) 2026 CamBus Project\0"
+            VALUE "OriginalFilename", CAMBUS_RC_FILENAME "\0"
+            VALUE "ProductName",      "CamBus Virtual Camera\0"
+            VALUE "ProductVersion",   "1.0.0.0\0"
+        END
+    END
+    BLOCK "VarFileInfo"
+    BEGIN
+        VALUE "Translation", 0x0409, 1200
+    END
+END

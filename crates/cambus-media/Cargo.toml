@@ -1,0 +1,29 @@
+[package]
+name = "cambus-media"
+version = "0.1.0"
+edition = "2021"
+description = "CamBus Windows Media Foundation capture, D3D11VA hardware H.264 encode/decode, and RowPitch-safe NV12 staging pipeline"
+
+[dependencies]
+cambus-proto = { path = "../cambus-proto" }
+cambus-shm = { path = "../cambus-shm" }
+thiserror = "2"
+tracing = "0.1"
+parking_lot = "0.12"
+serde = { version = "1", features = ["derive"] }
+
+[dependencies.windows]
+version = "0.58"
+features = [
+    "Win32_Foundation",
+    "Win32_Graphics_Direct3D",
+    "Win32_Graphics_Direct3D11",
+    "Win32_Graphics_Dxgi",
+    "Win32_Graphics_Dxgi_Common",
+    "Win32_Media_DirectShow",
+    "Win32_Media_KernelStreaming",
+    "Win32_Media_MediaFoundation",
+    "Win32_System_Com",
+    "Win32_System_Com_StructuredStorage",
+    "Win32_System_Variant",
+]

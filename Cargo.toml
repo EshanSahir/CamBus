@@ -1,0 +1,19 @@
+[workspace]
+resolver = "2"
+members = [
+    "crates/cambus-proto",
+    "crates/cambus-shm",
+    "crates/cambus-media",
+    "crates/cambus-net",
+    "crates/cambus-client",
+    "crates/cambus-server",
+    "tests/e2e_loopback",
+]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2021"
+license = "MIT"
+repository = "https://github.com/EshanSahir/CamBus"
+homepage = "https://github.com/EshanSahir/CamBus"
+description = "First-party Windows 10-to-Windows 10 low-latency remote webcam system over Direct GbE, Wi-Fi Direct, or LAN."

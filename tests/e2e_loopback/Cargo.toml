@@ -1,0 +1,24 @@
+[package]
+name = "e2e_loopback"
+version = "0.1.0"
+edition = "2021"
+description = "End-to-end single-PC CamBus loopback test & latency/loss/memory benchmark harness"
+
+[dependencies]
+cambus-proto = { path = "../../crates/cambus-proto" }
+cambus-shm = { path = "../../crates/cambus-shm" }
+cambus-media = { path = "../../crates/cambus-media" }
+cambus-net = { path = "../../crates/cambus-net" }
+cambus-client = { path = "../../crates/cambus-client" }
+cambus-server = { path = "../../crates/cambus-server" }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+tokio = { version = "1", features = ["full"] }
+
+[dependencies.windows]
+version = "0.58"
+features = [
+    "Win32_Foundation",
+    "Win32_System_ProcessStatus",
+    "Win32_System_Threading",
+]

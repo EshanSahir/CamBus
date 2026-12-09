@@ -1,0 +1,19 @@
+[package]
+name = "cambus-proto"
+version = "0.1.0"
+edition = "2021"
+description = "CamBus-RTM wire protocol, systematic GF(2^8) FEC, Noise_IK + ChaCha20-Poly1305 AEAD, 1-frame eviction reassembler, and control RPC messages"
+
+[dependencies]
+chacha20poly1305 = "0.10"
+ed25519-dalek = { version = "2", features = ["rand_core", "zeroize"] }
+hkdf = "0.12"
+hmac = "0.12"
+rand = "0.8"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+sha2 = "0.10"
+snow = "0.10"
+thiserror = "2"
+x25519-dalek = { version = "2", features = ["static_secrets", "zeroize"] }
+zeroize = { version = "1.8", features = ["derive"] }

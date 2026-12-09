@@ -1,0 +1,29 @@
+[package]
+name = "cambus-client"
+version = "0.1.0"
+edition = "2021"
+description = "CamBus Client daemon: physical webcam capture, GPU H.264 low-latency encode, CamBus-RTM UDP+FEC+AEAD, demand wake/sleep, tray indicator & panic hotkey"
+build = "build.rs"
+
+[dependencies]
+cambus-proto = { path = "../cambus-proto" }
+cambus-shm = { path = "../cambus-shm" }
+cambus-media = { path = "../cambus-media" }
+cambus-net = { path = "../cambus-net" }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+thiserror = "2"
+tokio = { version = "1", features = ["full"] }
+tracing = "0.1"
+
+[dependencies.windows]
+version = "0.58"
+features = [
+    "Win32_Foundation",
+    "Win32_Graphics_Gdi",
+    "Win32_System_LibraryLoader",
+    "Win32_System_Threading",
+    "Win32_UI_Input_KeyboardAndMouse",
+    "Win32_UI_Shell",
+    "Win32_UI_WindowsAndMessaging",
+]
