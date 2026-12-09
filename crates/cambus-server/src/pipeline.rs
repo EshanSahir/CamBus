@@ -426,11 +426,38 @@ pub async fn run_server_daemon(cfg: ServerConfig) -> Result<(), Box<dyn std::err
         }
     });
 
-    // Placeholder & heartbeat pump when disconnected.
-    let mut placeholder_idx = 0u32;
-    let mut tick = tokio::time::interval(Duration::from_millis(100));
+    // Placeholder & heartbeat pump in its own task so `listener.accept()` is never cancelled mid-TLS-handshake.
+    let in_session = Arc::new(AtomicBool::new(false));
+    let placeholder_stop = Arc::clone(&beacon_stop);
+    let placeholder_in_session = Arc::clone(&in_session);
+    let placeholder_shm = Arc::clone(&shm);
+    let placeholder_task = tokio::spawn(async move {
+        let mut placeholder_idx = 0u32;
+        let mut tick = tokio::time::interval(Duration::from_millis(100));
+        while !placeholder_stop.load(Ordering::Acquire) {
+            tick.tick().await;
+            if placeholder_in_session.load(Ordering::Acquire) {
+                continue;
+            }
+            let mut guard = placeholder_shm.lock().unwrap();
+            guard.heartbeat(now_ms());
+            let consumers = guard.effective_active_consumers(3000);
+            if consumers > 0 {
+                let (_, w, h, _, _, _) = guard.read_requested_format();
+                let w = if w >= 320 { w } else { 1280 };
+                let h = if h >= 240 { h } else { 720 };
+                let _ = guard.publish_placeholder(w, h, "Waiting for CamBus Client...", placeholder_idx);
+                placeholder_idx = placeholder_idx.wrapping_add(1);
+            }
+        }
+    });
 
     while !signals.quit.load(Ordering::Acquire) {
+        if let Some(ref t) = tray {
+            let consumers = shm.lock().unwrap().effective_active_consumers(3000);
+            t.update_status(ServerVisualState::WaitingForClient, "", "", consumers, 0.0, 0);
+        }
+
         let mut trust_store = store.load_trust_store()?;
         let verifier = ServerPairingVerifier {
             use_gui: !cfg.no_tray,
@@ -438,61 +465,45 @@ pub async fn run_server_daemon(cfg: ServerConfig) -> Result<(), Box<dyn std::err
             expected_pin: cfg.expected_sas_pin.clone(),
         };
 
-        tokio::select! {
-            _ = tick.tick() => {
-                let mut guard = shm.lock().unwrap();
-                guard.heartbeat(now_ms());
-                let consumers = guard.effective_active_consumers(3000);
-                if consumers > 0 {
-                    let (_, w, h, _, _, _) = guard.read_requested_format();
-                    let w = if w >= 320 { w } else { 1280 };
-                    let h = if h >= 240 { h } else { 720 };
-                    let _ = guard.publish_placeholder(w, h, "Waiting for CamBus Client...", placeholder_idx);
-                    placeholder_idx = placeholder_idx.wrapping_add(1);
+        match listener.accept(Some(&store), &mut trust_store, &verifier).await {
+            Ok(session) => {
+                audit.record(&session.audit_metadata());
+                let clean_peer = sanitize_display_name(&session.peer().display_name);
+                tracing::info!(
+                    "Accepted CamBus Client '{}' from {}",
+                    clean_peer,
+                    session.remote_addr()
+                );
+                in_session.store(true, Ordering::Release);
+                if let Err(e) = run_server_session(
+                    &cfg,
+                    session,
+                    Arc::clone(&shm),
+                    Arc::clone(&signals),
+                    tray.as_ref(),
+                )
+                .await
+                {
+                    tracing::warn!("Server session ended: {e}");
                 }
-                if let Some(ref t) = tray {
-                    t.update_status(ServerVisualState::WaitingForClient, "", "", consumers, 0.0, 0);
-                }
+                in_session.store(false, Ordering::Release);
+                let guard = shm.lock().unwrap();
+                guard.set_client_connected(false);
             }
-            accept_res = listener.accept(Some(&store), &mut trust_store, &verifier) => {
-                match accept_res {
-                    Ok(session) => {
-                        audit.record(&session.audit_metadata());
-                        let clean_peer = sanitize_display_name(&session.peer().display_name);
-                        tracing::info!(
-                            "Accepted CamBus Client '{}' from {}",
-                            clean_peer,
-                            session.remote_addr()
-                        );
-                        if let Err(e) = run_server_session(
-                            &cfg,
-                            session,
-                            Arc::clone(&shm),
-                            Arc::clone(&signals),
-                            tray.as_ref(),
-                        )
-                        .await
-                        {
-                            tracing::warn!("Server session ended: {e}");
-                        }
-                        let guard = shm.lock().unwrap();
-                        guard.set_client_connected(false);
-                    }
-                    Err(e) => {
-                        let kind = match &e {
-                            NetError::RateLimited { .. } => AuditEventKind::RateLimited,
-                            _ => AuditEventKind::PairingRejected,
-                        };
-                        audit.record_simple(kind, format!("control accept failed: {e}"));
-                        tracing::warn!("Control accept error: {e}");
-                    }
-                }
+            Err(e) => {
+                let kind = match &e {
+                    NetError::RateLimited { .. } => AuditEventKind::RateLimited,
+                    _ => AuditEventKind::PairingRejected,
+                };
+                audit.record_simple(kind, format!("control accept failed: {e}"));
+                tracing::warn!("Control accept error: {e}");
             }
         }
     }
 
     beacon_stop.store(true, Ordering::Release);
     beacon_task.abort();
+    placeholder_task.abort();
     if let Some(ref mut t) = tray {
         t.shutdown();
     }
