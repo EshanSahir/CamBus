@@ -1,36 +1,58 @@
 # CamBus
 
-**100% first-party, low-latency remote webcam software for Windows 10/11 — turn a secondary laptop's camera into a native virtual webcam on your primary PC over Gigabit Ethernet, Wi-Fi Direct, or LAN.**
+**Turn a spare Windows laptop's webcam into a real, low-latency camera on your main PC — over Wi-Fi or Ethernet.**
 
-No OBS. No VDO.Ninja. No `usbip-win2`. No `libwebrtc`. Zero cloud servers or telemetry.
+[![Latest Release](https://img.shields.io/github/v/release/EshanSahir/CamBus?style=flat-square)](https://github.com/EshanSahir/CamBus/releases/latest)
+[![Platform](https://img.shields.io/badge/platform-Windows%2010%20%2F%2011-blue?style=flat-square)](#quick-start)
+[![License: MIT](https://img.shields.io/badge/license-MIT-green?style=flat-square)](LICENSE)
+
+Broken webcam on your main laptop? Have a spare Windows 10/11 laptop sitting nearby?  
+**CamBus** lets your main PC use that other laptop's camera **directly inside Zoom, Google Meet, Discord, Chrome, Edge, and OBS** — with **no OBS plugins, no browser tabs, no cloud servers, and no accounts**.
 
 ---
 
-## Key Features
+## Why CamBus?
 
-- **System-Wide Virtual Webcam (`cambus_dshow_x64/x86.dll`):** Self-contained C++20 DirectShow filter (`CamBus Virtual Camera`) with `PIN_CATEGORY_CAPTURE`, `MEDIASUBTYPE_NV12` primary format, multi-app concurrent reading, `IReferenceClock` pacing, and `IAMVideoProcAmp`/`IAMCameraControl` passthrough — works in **Chrome, Edge, Discord, Zoom, Google Meet, and OBS** with **zero `testsigning` and zero Secure Boot changes**.
-- **GPU-Accelerated Zero-Copy Media Pipeline (`cambus-media`):** Media Foundation capture with low-light FPS lock, adapter-LUID-matched hardware H.264 encode (`CODECAPI_AVLowLatencyMode`, 0 B-frames), `D3D11VA` decode with `RowPitch` de-striding, and automatic recovery from GPU TDR (`DXGI_ERROR_DEVICE_REMOVED`) or webcam unplug.
-- **Custom Loss-Resilient Protocol (`CamBus-RTM`):** Framed UDP (`<= 1180 B`) + systematic `GF(2^8)` Reed-Solomon/XOR FEC, 1-frame eviction ("latest frame wins"), `PLI` instant IDR recovery, and `qWave` `AC_VI` QoS prioritization.
+- **Works in every app automatically:** Installs as a real Windows webcam (`CamBus Virtual Camera`), not a browser window or screen share.
+- **Fast & smooth over local Wi-Fi or cable:** Hardware-accelerated video encoding + custom low-latency UDP streaming (plus automatic Gigabit Ethernet priority if you plug in a cable).
+- **Private by design:**
+  - **100% local:** Video never leaves your room or touches the internet.
+  - **Webcam LED stays OFF** on the second laptop until an app on your main PC actually turns the camera on.
+  - **Encrypted & PIN-paired:** Both laptops confirm a 6-digit PIN once, then auto-connect securely.
+  - **Instant panic kill-switch:** Press `Ctrl + Alt + Backspace` anytime to cut the camera immediately.
+- **Built-in auto-updater & clean uninstaller:** Prompts automatically when a new version is released, verifies downloads with SHA-256, and uninstalls cleanly from Windows Settings.
+
+---
+
+## Quick Start (3 Steps)
+
+1. **Download & install on both laptops:**  
+   Grab the latest **`CamBus-Setup-x64.exe`** from [**GitHub Releases**](https://github.com/EshanSahir/CamBus/releases/latest) and run it on both Windows 10/11 laptops.
+2. **Launch the right app on each laptop:**
+   - On your **main PC** (where you want the camera): open **CamBus Server**.
+   - On your **camera laptop** (the one with the working webcam): open **CamBus Client**.
+3. **Confirm the 6-digit PIN once:**  
+   Click **Yes** on both laptops when the pairing PIN pops up. Then open **Zoom, Discord, Meet, Chrome, or OBS** on your main PC and choose **`CamBus Virtual Camera`**.
+
+> **Note on Windows SmartScreen (Unsigned Open-Source Builds):**  
+> Pre-built community installers are not yet signed with a paid commercial certificate, so Windows SmartScreen may show a warning on first run. Click **More info → Run anyway**, verify the download using the `checksums.txt` file on the release page, or build from source below. See [docs/06_DEPLOYMENT_AND_LEGAL_GUIDE.md](docs/06_DEPLOYMENT_AND_LEGAL_GUIDE.md) for details.
+
+---
+
+## Under the Hood (Technical Architecture)
+
+For developers and systems engineers, CamBus is a **100% first-party Rust + C++20 stack** with zero third-party virtual-camera, WebRTC, or USB/IP dependencies:
+
+- **System-Wide Virtual Webcam (`cambus_dshow_x64.dll` & `cambus_dshow_x86.dll`):** Self-contained C++20 DirectShow source filter (`CamBus Virtual Camera`) with `PIN_CATEGORY_CAPTURE`, `MEDIASUBTYPE_NV12` primary format, multi-app concurrent reading, high-resolution `IReferenceClock` pacing, and `IAMVideoProcAmp` / `IAMCameraControl` passthrough — works across **Chrome, Edge, Discord, Zoom, Google Meet, and OBS** with **zero `testsigning` and zero Secure Boot changes**.
+- **Zero-Copy GPU Media Pipeline (`cambus-media`):** Media Foundation capture (`MF_LOW_LATENCY = 1`, `MF_SOURCE_READER_ENABLE_VIDEO_PROCESSING = 0`) with low-light FPS lock, adapter-LUID-matched hardware H.264 encode (`CODECAPI_AVLowLatencyMode`, 0 B-frames), `D3D11VA` decode with `RowPitch` de-striding, and automatic recovery from GPU TDR (`DXGI_ERROR_DEVICE_REMOVED`) or webcam unplug.
+- **Custom Loss-Resilient Protocol (`CamBus-RTM`):** Zero-hop direct UDP (`<= 1180 B` MTU) + systematic `GF(2^8)` Reed-Solomon/XOR FEC, 1-frame eviction ("latest frame wins"), `PLI` instant IDR recovery, and `qWave` `AC_VI` (DSCP 34) QoS prioritization.
 - **Tri-Plane Zero-Router Link (`cambus-net`):** Automatically prioritizes **Direct Gigabit Ethernet** (`fe80::` / `169.254.x.x`) → **LAN/Wi-Fi** → **Headless WinRT Wi-Fi Direct** (concurrency-checked so single-radio internet isn't dropped).
-- **Security & Privacy First:**
-  - Explicit first-run consent gate (`consent.json`) & audit log (`audit.log`)
+- **Security & Hardening:**
+  - Explicit first-run consent gate (`consent.json`) & rotating audit log (`audit.log`)
   - Mutual **TLS 1.3 + `Noise_IK`** with `tls-server-end-point` cert channel binding & 6-digit SAS PIN pairing
   - Salted `ChaCha20-Poly1305` AEAD with automatic key rotation (`600s` / `2^20` packets) and `ZeroizeOnDrop`
-  - Client webcam closes completely when no app is viewing (`LED OFF`), plus `Ctrl + Alt + Backspace` panic kill-switch
   - ASLR, DEP, High-Entropy VA, Control Flow Guard (`/guard:cf`), `/GS`, `/MT` static CRT, `SetDefaultDllDirectories` DLL-hijack defense, and `Private`-profile-only firewall rules
 - **Built-in SHA-256 Auto-Updater:** Both Client and Server check GitHub Releases over TLS 1.2/1.3 (`--check-update`, `--update`, or tray **Check for Updates...**), verify the installer against `CamBus-<version>-checksums.txt`, and upgrade cleanly via Inno Setup.
-
----
-
-## Quick Start (End Users)
-
-1. Download the latest **`CamBus-<version>-Setup-x64.exe`** (or `CamBus-<version>-win64-portable.zip`) from [GitHub Releases](https://github.com/EshanSahir/CamBus/releases) and verify its hash against `checksums.txt`.
-2. Install on **both** Windows 10/11 laptops (on the **Client** laptop with the working webcam, and the **Server** laptop that needs the camera).
-3. Accept the first-run Privacy & Terms prompt, launch **Server** on your main laptop and **Client** on the secondary laptop, and confirm the **6-digit pairing PIN** once.
-4. Select **`CamBus Virtual Camera`** in Chrome, Edge, Discord, Zoom, or OBS.
-
-> **Note on Windows SmartScreen (Unsigned Open-Source Builds):**
-> Pre-built community binaries that are not yet signed with a commercial Authenticode/EV certificate may trigger a Windows Defender SmartScreen prompt on first launch. You can verify the `SHA256SUMS.txt` hash or build directly from source below. See [docs/06_DEPLOYMENT_AND_LEGAL_GUIDE.md](docs/06_DEPLOYMENT_AND_LEGAL_GUIDE.md) for signing and Windows Sandbox testing instructions.
 
 ---
 
