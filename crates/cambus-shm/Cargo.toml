@@ -1,6 +1,6 @@
 [package]
 name = "cambus-shm"
-version = "0.2.1"
+version = "0.2.2"
 edition = "2021"
 description = "CamBus Win32 lock-free shared-memory triple-buffer ABI, reader/writer, and built-in NV12 placeholder generator"
 

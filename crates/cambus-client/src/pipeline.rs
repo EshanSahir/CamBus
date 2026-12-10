@@ -394,8 +394,8 @@ async fn run_connected_session(
     )?;
     let qos = bound_media.qos_status().clone();
     tracing::info!("Client UDP media socket bound ({})", qos.note);
-    let (udp_sock, _qos_guard) = bound_media.into_tokio_socket()?;
-    let udp_sock = Arc::new(udp_sock);
+    let udp_std_sock = bound_media.std_socket().try_clone()?;
+    let _bound_media = bound_media;
 
     let (ctrl_tx, ctrl_rx) = session.split();
     let ctrl_tx = Arc::new(ctrl_tx);
@@ -408,7 +408,6 @@ async fn run_connected_session(
     *signals.worker_tx.lock().unwrap() = Some(worker_tx.clone());
 
     let (ctrl_out_tx, mut ctrl_out_rx) = tokio::sync::mpsc::unbounded_channel::<ControlMsg>();
-    let (udp_pkt_tx, mut udp_pkt_rx) = tokio::sync::mpsc::channel::<(Vec<u8>, bool)>(256);
 
     let media_cfg = cfg.clone();
     let signals_worker = Arc::clone(&signals);
@@ -420,7 +419,8 @@ async fn run_connected_session(
                 plane,
                 media_keys,
                 worker_rx,
-                udp_pkt_tx,
+                udp_std_sock,
+                media_peer,
                 ctrl_out_tx,
                 signals_worker,
             );
@@ -433,15 +433,6 @@ async fn run_connected_session(
             if ctrl_tx_fwd.send(&msg).await.is_err() {
                 break;
             }
-        }
-    });
-
-    // Task 2: Send encrypted CamBus-RTM UDP packets immediately without OS timer-tick stalls.
-    // (On Windows, tokio::time::sleep(<1ms) rounds up to the 15.6ms timer tick per packet.)
-    let udp_send_sock = Arc::clone(&udp_sock);
-    let udp_task = tokio::spawn(async move {
-        while let Some((pkt, _pace)) = udp_pkt_rx.recv().await {
-            let _ = udp_send_sock.send_to(&pkt, media_peer).await;
         }
     });
 
@@ -586,7 +577,6 @@ async fn run_connected_session(
     .await;
     ctrl_reader_task.abort();
     fwd_task.abort();
-    udp_task.abort();
     Ok(())
 }
 
@@ -663,7 +653,8 @@ fn run_media_worker_thread(
     plane: LinkPlane,
     mut media_keys: SessionMediaKeys,
     rx: mpsc::Receiver<WorkerCommand>,
-    udp_tx: tokio::sync::mpsc::Sender<(Vec<u8>, bool)>,
+    udp_sock: std::net::UdpSocket,
+    media_peer: SocketAddr,
     ctrl_tx: tokio::sync::mpsc::UnboundedSender<ControlMsg>,
     signals: Arc<SharedControlSignals>,
 ) {
@@ -890,11 +881,8 @@ fn run_media_worker_thread(
                     };
                     if let Ok(pkts) = pkts_res {
                         packets_under_key = packets_under_key.saturating_add(pkts.len() as u64);
-                        let pace = pkts.len() > 10;
                         for pkt in pkts {
-                            if udp_tx.blocking_send((pkt, pace)).is_err() {
-                                return;
-                            }
+                            let _ = udp_sock.send_to(&pkt, media_peer);
                         }
                     }
                 }

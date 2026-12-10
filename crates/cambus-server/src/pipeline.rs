@@ -670,8 +670,9 @@ async fn run_server_session(
         Some(peer_media_hint),
     )?;
     tracing::info!("Server UDP media socket bound ({})", bound_media.qos_status().note);
-    let (udp_sock, _qos_guard) = bound_media.into_tokio_socket()?;
-    let udp_sock = Arc::new(udp_sock);
+    let udp_std_sock = bound_media.std_socket().try_clone()?;
+    udp_std_sock.set_read_timeout(Some(Duration::from_millis(2)))?;
+    let _bound_media = bound_media;
 
     {
         let guard = shm.lock().unwrap();
@@ -682,8 +683,7 @@ async fn run_server_session(
     let (ctrl_tx, ctrl_rx) = session.split();
     let ctrl_tx = Arc::new(ctrl_tx);
 
-    // Spawn dedicated decode + SHM writer thread fed by UDP receiver.
-    let (pkt_tx, pkt_rx) = std::sync::mpsc::sync_channel::<Vec<u8>>(256);
+    // Spawn dedicated decode + SHM writer thread reading directly from the UDP socket (zero heap alloc / zero channel hop).
     let (pli_tx, mut pli_rx) = tokio::sync::mpsc::unbounded_channel::<u32>();
     let metrics_snapshot = Arc::new(Mutex::new(ReceiverMetrics::default()));
     let metrics_thread = Arc::clone(&metrics_snapshot);
@@ -718,42 +718,46 @@ async fn run_server_session(
                 }
             };
 
+            let mut pkt_buf = [0u8; 2048];
+            let mut batch_pkts: u32 = 0;
             while !decode_stop_thread.load(Ordering::Acquire) {
-                match pkt_rx.recv_timeout(Duration::from_millis(2)) {
-                    Ok(first_pkt) => {
-                        let mut pkt_opt = Some(first_pkt);
-                        while let Some(pkt) = pkt_opt {
-                            if let Ok(out) =
-                                rx_pipe.process_datagram_shared(&pkt, &shm_worker, Instant::now())
-                            {
-                                if let Some(fid) = out.pli_frame_id {
-                                    let _ = pli_tx.send(fid);
-                                }
+                match udp_std_sock.recv_from(&mut pkt_buf) {
+                    Ok((n, _src)) => {
+                        if let Ok(out) =
+                            rx_pipe.process_datagram_shared(&pkt_buf[..n], &shm_worker, Instant::now())
+                        {
+                            if let Some(fid) = out.pli_frame_id {
+                                let _ = pli_tx.send(fid);
                             }
-                            pkt_opt = pkt_rx.try_recv().ok();
+                            batch_pkts = batch_pkts.saturating_add(1);
+                            if out.decoded_frames > 0 || batch_pkts >= 16 {
+                                *metrics_thread.lock().unwrap() = rx_pipe.metrics().clone();
+                                batch_pkts = 0;
+                            }
                         }
-                        *metrics_thread.lock().unwrap() = rx_pipe.metrics().clone();
                     }
-                    Err(std::sync::mpsc::RecvTimeoutError::Timeout) => {
+                    Err(e)
+                        if matches!(
+                            e.kind(),
+                            std::io::ErrorKind::WouldBlock | std::io::ErrorKind::TimedOut
+                        ) =>
+                    {
+                        if batch_pkts > 0 {
+                            *metrics_thread.lock().unwrap() = rx_pipe.metrics().clone();
+                            batch_pkts = 0;
+                        }
                         if let Some(fid) = rx_pipe.poll_expired(Instant::now()) {
                             let _ = pli_tx.send(fid);
                         }
                     }
-                    Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => break,
+                    Err(_) => {
+                        if decode_stop_thread.load(Ordering::Acquire) {
+                            break;
+                        }
+                    }
                 }
             }
         })?;
-
-    // Task 1: UDP recv loop.
-    let udp_recv_sock = Arc::clone(&udp_sock);
-    let udp_task = tokio::spawn(async move {
-        let mut buf = vec![0u8; 2048];
-        while let Ok((n, _src)) = udp_recv_sock.recv_from(&mut buf).await {
-            if pkt_tx.try_send(buf[..n].to_vec()).is_err() {
-                // Bounded backpressure: drop oldest / excess UDP datagrams without growing queue.
-            }
-        }
-    });
 
     // Task 2: Forward PLI requests from decode thread to Client over TCP.
     let ctrl_tx_pli = Arc::clone(&ctrl_tx);
@@ -987,7 +991,6 @@ async fn run_server_session(
 
     decode_stop.store(true, Ordering::Release);
     ctrl_reader_task.abort();
-    udp_task.abort();
     pli_task.abort();
     let _ = tokio::task::spawn_blocking(move || {
         let _ = decode_handle.join();

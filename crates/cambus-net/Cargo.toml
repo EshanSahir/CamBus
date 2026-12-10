@@ -1,6 +1,6 @@
 [package]
 name = "cambus-net"
-version = "0.2.1"
+version = "0.2.2"
 edition = "2021"
 description = "CamBus networking: UDP:47770 discovery, TCP:47771 TLS 1.3 + Noise_IK control channel, DPAPI key storage, UDP:47772 qWave QoS, Tri-Plane Link Engine + Wi-Fi Direct, and OS power/MMCSS guardrails"
 

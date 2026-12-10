@@ -2,6 +2,12 @@
 
 All notable changes to CamBus are documented in this file.
 
+## [0.2.2] - 2026-12-10
+### Ultra-Low-Latency Direct UDP & Capture Pipeline
+- **Zero-Hop Direct UDP Send (`cambus-client`):** `cambus-client-media` now writes encrypted `CamBus-RTM` datagrams directly via a cloned `std::net::UdpSocket`, eliminating the cross-thread Tokio `mpsc` channel hop and async task wakeups per packet.
+- **Zero-Alloc Direct UDP Recv (`cambus-server`):** `cambus-server-decode` now reads directly from `std::net::UdpSocket` into a reusable 2 KB stack buffer with a 2 ms read timeout, eliminating per-packet `Vec<u8>` heap allocations, Tokio-to-`sync_channel` hops, and channel wakeup latency.
+- **Media Foundation Low-Latency Capture (`cambus-media`):** Enabled `MF_LOW_LATENCY = 1` on `IMFSourceReader` in `create_raw_reader` to minimize internal webcam/MJPG buffering.
+
 ## [0.2.1] - 2026-12-09
 ### Low-Latency & FPS Fix
 - **Eliminated 15.6ms-per-Packet Windows Timer Stall (`cambus-client`):** Removed `tokio::time::sleep(75us)` from the UDP media sender loop. On Windows, sub-millisecond `tokio::time::sleep` rounds up to the 15.625ms OS timer tick per packet, throttling multi-packet frames to ~3–5 FPS with heavy stutter.

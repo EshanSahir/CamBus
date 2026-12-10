@@ -1,6 +1,6 @@
 [package]
 name = "cambus-proto"
-version = "0.2.1"
+version = "0.2.2"
 edition = "2021"
 description = "CamBus-RTM wire protocol, systematic GF(2^8) FEC, Noise_IK + ChaCha20-Poly1305 AEAD, 1-frame eviction reassembler, and control RPC messages"
 
